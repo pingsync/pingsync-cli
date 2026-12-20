@@ -14,11 +14,13 @@ function help() {
 
 Usage:
   pingsync connect claude --code PS-XXXX-XXXX-XXXX [--base-url URL]
+  pingsync connect codex  --code PS-XXXX-XXXX-XXXX [--base-url URL]
 
 Options:
   --code       Ten-minute setup code from PingSync
   --base-url   PingSync origin (defaults to https://app.pingsync.com)
-  --settings   Override the Claude settings path
+  --settings   Override the agent settings path
+  --data-dir   Override the PingSync private data directory
   --help       Show this help
 `);
 }
@@ -47,41 +49,95 @@ function mergeClaudeHook(settings, hookUrl, token) {
   return settings;
 }
 
+function mergeCodexHook(settings, hookPath, configPath) {
+  settings.hooks ||= {};
+  settings.hooks.PreToolUse ||= [];
+  const groups = settings.hooks.PreToolUse;
+  let group = groups.find((entry) => entry?.matcher === "^request_user_input$");
+  if (!group) {
+    group = { matcher: "^request_user_input$", hooks: [] };
+    groups.push(group);
+  }
+  group.hooks = (Array.isArray(group.hooks) ? group.hooks : []).filter((hook) =>
+    !(hook?.type === "command" && typeof hook.command === "string" && hook.command.includes("codex-question.mjs")),
+  );
+  const command = `node '${hookPath.replaceAll("'", "'\\''")}' --config '${configPath.replaceAll("'", "'\\''")}'`;
+  const commandWindows = `node "${hookPath.replaceAll('"', '\\"')}" --config "${configPath.replaceAll('"', '\\"')}"`;
+  group.hooks.push({
+    type: "command",
+    command,
+    commandWindows,
+    timeout: 600,
+    statusMessage: "Calling you through PingSync",
+  });
+  return settings;
+}
+
+async function readSettings(settingsPath) {
+  await fs.mkdir(path.dirname(settingsPath), { recursive: true, mode: 0o700 });
+  try {
+    const settings = JSON.parse(await fs.readFile(settingsPath, "utf8"));
+    await fs.copyFile(settingsPath, `${settingsPath}.pingsync-backup`);
+    return settings;
+  } catch (error) {
+    if (error?.code === "ENOENT") return {};
+    throw new Error(`Could not read ${settingsPath}: ${error.message}`);
+  }
+}
+
+async function writePrivateJson(filePath, value) {
+  await fs.writeFile(filePath, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+  await fs.chmod(filePath, 0o600).catch(() => undefined);
+}
+
 async function main() {
   const args = process.argv.slice(2);
   if (args.includes("--help") || args.includes("-h")) return help();
-  if (args[0] !== "connect" || args[1] !== "claude") {
+  const agent = args[1];
+  if (args[0] !== "connect" || !["claude", "codex"].includes(agent)) {
     help();
-    throw new Error("Only 'connect claude' is currently available.");
+    throw new Error("Use 'connect claude' or 'connect codex'.");
   }
   const code = valueAfter(args, "--code");
-  if (!code) throw new Error("Missing --code. Generate one from Connections → Claude Code in PingSync.");
+  if (!code) throw new Error(`Missing --code. Generate one from Connections → ${agent === "codex" ? "Codex" : "Claude Code"} in PingSync.`);
   const baseUrl = (valueAfter(args, "--base-url") || process.env.PINGSYNC_URL || "https://app.pingsync.com").replace(/\/$/, "");
-  const settingsPath = valueAfter(args, "--settings") || path.join(os.homedir(), ".claude", "settings.json");
+  const provider = agent === "codex" ? "codex" : "claude-code";
+  const settingsPath = valueAfter(args, "--settings") || path.join(
+    os.homedir(),
+    agent === "codex" ? ".codex" : ".claude",
+    agent === "codex" ? "hooks.json" : "settings.json",
+  );
 
   process.stdout.write("Pairing this device with PingSync…\n");
   const response = await fetch(`${baseUrl}/api/device/pair`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ code, provider: "claude-code" }),
+    body: JSON.stringify({ code, provider }),
     signal: AbortSignal.timeout(20_000),
   });
   const result = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(result.error || `PingSync returned HTTP ${response.status}`);
 
-  await fs.mkdir(path.dirname(settingsPath), { recursive: true, mode: 0o700 });
-  let settings = {};
-  try {
-    settings = JSON.parse(await fs.readFile(settingsPath, "utf8"));
-    await fs.copyFile(settingsPath, `${settingsPath}.pingsync-backup`);
-  } catch (error) {
-    if (error?.code !== "ENOENT") throw new Error(`Could not read ${settingsPath}: ${error.message}`);
+  const settings = await readSettings(settingsPath);
+  if (agent === "claude") {
+    mergeClaudeHook(settings, result.hookUrl, result.token);
+    await writePrivateJson(settingsPath, settings);
+    process.stdout.write(`Connected Claude Code to PingSync.\nSettings: ${settingsPath}\nRestart Claude Code to load the connection.\n`);
+    return;
   }
-  mergeClaudeHook(settings, result.hookUrl, result.token);
-  await fs.writeFile(settingsPath, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
-  await fs.chmod(settingsPath, 0o600).catch(() => undefined);
 
-  process.stdout.write(`Connected Claude Code to PingSync.\nSettings: ${settingsPath}\nRestart Claude Code to load the connection.\n`);
+  const pingsyncDir = valueAfter(args, "--data-dir") || path.join(os.homedir(), ".pingsync");
+  const hooksDir = path.join(pingsyncDir, "hooks");
+  const configPath = path.join(pingsyncDir, "codex.json");
+  const hookPath = path.join(hooksDir, "codex-question.mjs");
+  await fs.mkdir(hooksDir, { recursive: true, mode: 0o700 });
+  await writePrivateJson(configPath, { hookUrl: result.hookUrl, token: result.token });
+  await fs.copyFile(new URL("../lib/codex-question.mjs", import.meta.url), hookPath);
+  await fs.chmod(hookPath, 0o700).catch(() => undefined);
+  mergeCodexHook(settings, hookPath, configPath);
+  await writePrivateJson(settingsPath, settings);
+
+  process.stdout.write(`Connected Codex to PingSync.\nHooks: ${settingsPath}\nRestart Codex, open /hooks, and trust the PingSync hook.\n`);
 }
 
 main().catch((error) => {

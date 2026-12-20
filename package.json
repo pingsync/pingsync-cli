@@ -1,11 +1,12 @@
 {
   "name": "@pingsync/cli",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Connect local AI agents to PingSync",
   "type": "module",
   "keywords": [
     "pingsync",
     "claude-code",
+    "codex",
     "human-in-the-loop",
     "ai-agent"
   ],
@@ -28,7 +29,8 @@
     "node": ">=20"
   },
   "files": [
-    "bin"
+    "bin",
+    "lib"
   ],
   "license": "Apache-2.0",
   "publishConfig": {
