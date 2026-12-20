@@ -1,12 +1,13 @@
 {
   "name": "@pingsync/cli",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Connect local AI agents to PingSync",
   "type": "module",
   "keywords": [
     "pingsync",
     "claude-code",
     "codex",
+    "cursor",
     "human-in-the-loop",
     "ai-agent"
   ],

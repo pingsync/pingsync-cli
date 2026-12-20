@@ -15,6 +15,7 @@ function help() {
 Usage:
   pingsync connect claude --code PS-XXXX-XXXX-XXXX [--base-url URL]
   pingsync connect codex  --code PS-XXXX-XXXX-XXXX [--base-url URL]
+  pingsync connect cursor --code PS-XXXX-XXXX-XXXX [--base-url URL]
 
 Options:
   --code       Ten-minute setup code from PingSync
@@ -73,6 +74,16 @@ function mergeCodexHook(settings, hookPath, configPath) {
   return settings;
 }
 
+function mergeCursorMcp(settings, mcpUrl, token) {
+  settings.mcpServers ||= {};
+  settings.mcpServers.pingsync = {
+    type: "http",
+    url: mcpUrl,
+    headers: { Authorization: `Bearer ${token}` },
+  };
+  return settings;
+}
+
 async function readSettings(settingsPath) {
   await fs.mkdir(path.dirname(settingsPath), { recursive: true, mode: 0o700 });
   try {
@@ -94,18 +105,19 @@ async function main() {
   const args = process.argv.slice(2);
   if (args.includes("--help") || args.includes("-h")) return help();
   const agent = args[1];
-  if (args[0] !== "connect" || !["claude", "codex"].includes(agent)) {
+  if (args[0] !== "connect" || !["claude", "codex", "cursor"].includes(agent)) {
     help();
-    throw new Error("Use 'connect claude' or 'connect codex'.");
+    throw new Error("Use 'connect claude', 'connect codex', or 'connect cursor'.");
   }
   const code = valueAfter(args, "--code");
-  if (!code) throw new Error(`Missing --code. Generate one from Connections → ${agent === "codex" ? "Codex" : "Claude Code"} in PingSync.`);
+  const agentName = agent === "claude" ? "Claude Code" : agent === "codex" ? "Codex" : "Cursor";
+  if (!code) throw new Error(`Missing --code. Generate one from Connections → ${agentName} in PingSync.`);
   const baseUrl = (valueAfter(args, "--base-url") || process.env.PINGSYNC_URL || "https://app.pingsync.com").replace(/\/$/, "");
-  const provider = agent === "codex" ? "codex" : "claude-code";
+  const provider = agent === "claude" ? "claude-code" : agent;
   const settingsPath = valueAfter(args, "--settings") || path.join(
     os.homedir(),
-    agent === "codex" ? ".codex" : ".claude",
-    agent === "codex" ? "hooks.json" : "settings.json",
+    agent === "codex" ? ".codex" : agent === "cursor" ? ".cursor" : ".claude",
+    agent === "codex" ? "hooks.json" : agent === "cursor" ? "mcp.json" : "settings.json",
   );
 
   process.stdout.write("Pairing this device with PingSync…\n");
@@ -126,6 +138,14 @@ async function main() {
     return;
   }
 
+  if (agent === "cursor") {
+    if (!result.mcpUrl) throw new Error("PingSync did not return a Cursor MCP URL.");
+    mergeCursorMcp(settings, result.mcpUrl, result.token);
+    await writePrivateJson(settingsPath, settings);
+    process.stdout.write(`Connected Cursor to PingSync.\nMCP config: ${settingsPath}\nRestart Cursor, open Settings → MCP, and confirm PingSync is enabled.\n`);
+    return;
+  }
+
   const pingsyncDir = valueAfter(args, "--data-dir") || path.join(os.homedir(), ".pingsync");
   const hooksDir = path.join(pingsyncDir, "hooks");
   const configPath = path.join(pingsyncDir, "codex.json");
@@ -137,7 +157,7 @@ async function main() {
   mergeCodexHook(settings, hookPath, configPath);
   await writePrivateJson(settingsPath, settings);
 
-  process.stdout.write(`Connected Codex to PingSync.\nHooks: ${settingsPath}\nRestart Codex, open /hooks, and trust the PingSync hook.\n`);
+  process.stdout.write(`Connected Codex to PingSync.\nHooks: ${settingsPath}\nRestart Codex. In the desktop app, open Settings → Hooks; in the CLI, open /hooks. Trust the PingSync hook.\n`);
 }
 
 main().catch((error) => {
