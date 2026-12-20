@@ -1,0 +1,37 @@
+{
+  "name": "@pingsync/cli",
+  "version": "0.1.0",
+  "description": "Connect local AI agents to PingSync",
+  "type": "module",
+  "keywords": [
+    "pingsync",
+    "claude-code",
+    "human-in-the-loop",
+    "ai-agent"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pingsync/pingsync-cli.git"
+  },
+  "homepage": "https://github.com/pingsync/pingsync-cli#readme",
+  "bugs": {
+    "url": "https://github.com/pingsync/pingsync-cli/issues"
+  },
+  "bin": {
+    "pingsync": "bin/pingsync.mjs"
+  },
+  "scripts": {
+    "test": "node --test",
+    "prepublishOnly": "npm test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "files": [
+    "bin"
+  ],
+  "license": "Apache-2.0",
+  "publishConfig": {
+    "access": "public"
+  }
+}
