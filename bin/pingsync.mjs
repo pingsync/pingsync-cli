@@ -74,12 +74,11 @@ function mergeCodexHook(settings, hookPath, configPath) {
   return settings;
 }
 
-function mergeCursorMcp(settings, mcpUrl, token) {
+function mergeCursorMcp(settings, proxyPath, configPath) {
   settings.mcpServers ||= {};
   settings.mcpServers.pingsync = {
-    type: "http",
-    url: mcpUrl,
-    headers: { Authorization: `Bearer ${token}` },
+    command: process.execPath,
+    args: [proxyPath, "--config", configPath],
   };
   return settings;
 }
@@ -115,7 +114,7 @@ async function main() {
   const baseUrl = (valueAfter(args, "--base-url") || process.env.PINGSYNC_URL || "https://app.pingsync.com").replace(/\/$/, "");
   const provider = agent === "claude" ? "claude-code" : agent;
   const settingsPath = valueAfter(args, "--settings") || path.join(
-    os.homedir(),
+    agent === "cursor" ? process.cwd() : os.homedir(),
     agent === "codex" ? ".codex" : agent === "cursor" ? ".cursor" : ".claude",
     agent === "codex" ? "hooks.json" : agent === "cursor" ? "mcp.json" : "settings.json",
   );
@@ -140,9 +139,24 @@ async function main() {
 
   if (agent === "cursor") {
     if (!result.mcpUrl) throw new Error("PingSync did not return a Cursor MCP URL.");
-    mergeCursorMcp(settings, result.mcpUrl, result.token);
+    const mcpUrl = new URL(result.mcpUrl);
+    if (mcpUrl.pathname !== "/api/mcp/cursor" || !["https:", "http:"].includes(mcpUrl.protocol)) {
+      throw new Error("PingSync returned an invalid Cursor MCP URL.");
+    }
+    if (mcpUrl.protocol === "http:" && !["localhost", "127.0.0.1", "::1"].includes(mcpUrl.hostname)) {
+      throw new Error("PingSync returned an insecure Cursor MCP URL.");
+    }
+    const pingsyncDir = valueAfter(args, "--data-dir") || path.join(os.homedir(), ".pingsync");
+    const mcpDir = path.join(pingsyncDir, "mcp");
+    const configPath = path.join(pingsyncDir, "cursor.json");
+    const proxyPath = path.join(mcpDir, "cursor-mcp-proxy.mjs");
+    await fs.mkdir(mcpDir, { recursive: true, mode: 0o700 });
+    await writePrivateJson(configPath, { mcpUrl: mcpUrl.toString(), token: result.token });
+    await fs.copyFile(new URL("../lib/cursor-mcp-proxy.mjs", import.meta.url), proxyPath);
+    await fs.chmod(proxyPath, 0o700).catch(() => undefined);
+    mergeCursorMcp(settings, proxyPath, configPath);
     await writePrivateJson(settingsPath, settings);
-    process.stdout.write(`Connected Cursor to PingSync.\nMCP config: ${settingsPath}\nRestart Cursor, open Settings → MCP, and confirm PingSync is enabled.\n`);
+    process.stdout.write(`Connected Cursor to PingSync for this project.\nProject MCP config: ${settingsPath}\nPrivate credential: ${configPath}\nRestart Cursor, open Settings → MCP, and approve the project-level PingSync server.\n`);
     return;
   }
 

@@ -22,7 +22,7 @@ For Claude Code, the CLI preserves unrelated hooks, backs up an existing setting
 
 For Codex, it stores the provider-scoped token in `~/.pingsync/codex.json`, installs a command adapter under `~/.pingsync/hooks`, and merges a `request_user_input` lifecycle hook into `~/.codex/hooks.json`. Codex requires you to review and trust a new or changed non-managed hook through `/hooks` before it runs.
 
-For Cursor, it preserves existing MCP servers and installs PingSync as an authenticated remote HTTP MCP server in `~/.cursor/mcp.json`. Cursor exposes the `ask_user_by_phone` tool to ordinary long-running agent sessions.
+For Cursor, run the command from the project root. It preserves existing project MCP servers, installs an owner-only local stdio adapter and credential under `~/.pingsync`, and adds a command-based entry to `<project>/.cursor/mcp.json`. The project configuration contains neither the PingSync remote domain nor its token, so it works with organization-managed remote-domain allowlists. Cursor exposes the `ask_user_by_phone` tool to ordinary long-running agent sessions.
 
 The setup code expires after ten minutes and can only be exchanged once.
 
